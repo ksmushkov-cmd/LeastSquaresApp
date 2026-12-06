@@ -2,17 +2,18 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Text;
 using System.Windows.Forms;
+using ExcelDataReader; 
 
 namespace LeastSquaresApp
 {
     public partial class Form1 : Form
     {
-        // Хранилище точек
         private List<(double X, double Y)> _points = new List<(double, double)>();
-
-        // Коэффициенты для графиков (a0, a1, a2)
         private double[] _coeffsLinear;
         private double[] _coeffsQuadratic;
 
@@ -20,6 +21,8 @@ namespace LeastSquaresApp
         {
             InitializeComponent();
             SetupGrid();
+
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         }
 
 
@@ -33,14 +36,142 @@ namespace LeastSquaresApp
         private void menuRandomData_Click(object sender, EventArgs e)
         {
             var rand = new Random();
-            int count = rand.Next(5, 15); // количество точек
+            int count = rand.Next(5, 15);
 
             dgvData.Rows.Clear();
             for (int i = 0; i < count; i++)
             {
-                double x = Math.Round(rand.NextDouble() * 10 - 5, 2); // от -5 до 5
+                double x = Math.Round(rand.NextDouble() * 10 - 5, 2);
                 double y = Math.Round(2.5 * x + 1.0 + (rand.NextDouble() * 4 - 2), 2);
                 dgvData.Rows.Add(x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        private void menuLoadExcel_Click(object sender, EventArgs e)
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Filter = "Excel Files|*.xls;*.xlsx;*.xlsm|All files|*.*";
+                if (ofd.ShowDialog() == DialogResult.OK)
+                {
+                    try
+                    {
+                        LoadFromExcel(ofd.FileName);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Ошибка при чтении Excel: " + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        private void LoadFromExcel(string filePath)
+        {
+            dgvData.Rows.Clear();
+            using (var stream = File.Open(filePath, FileMode.Open, FileAccess.Read))
+            {
+                using (var reader = ExcelReaderFactory.CreateReader(stream))
+                {
+                    var result = reader.AsDataSet(new ExcelDataSetConfiguration()
+                    {
+                        ConfigureDataTable = (_) => new ExcelDataTableConfiguration() { UseHeaderRow = false }
+                    });
+
+                    var table = result.Tables[0]; // Берем первый лист
+
+                    // Проверяем, есть ли данные
+                    if (table.Rows.Count == 0)
+                        throw new Exception("Файл пуст.");
+
+                    // Пытаемся понять, есть ли заголовки (если в первой строке не числа)
+                    int startRow = 0;
+                    if (!double.TryParse(table.Rows[0][0]?.ToString(), out _))
+                    {
+                        startRow = 1; // Пропускаем первую строку, если там текст (X, Y)
+                    }
+
+                    for (int i = startRow; i < table.Rows.Count; i++)
+                    {
+                        string sx = table.Rows[i][0]?.ToString();
+                        string sy = table.Rows[i][1]?.ToString();
+
+                        if (!string.IsNullOrWhiteSpace(sx) && !string.IsNullOrWhiteSpace(sy))
+                        {
+                            dgvData.Rows.Add(sx, sy);
+                        }
+                    }
+                }
+            }
+        }
+
+        private async void menuLoadGoogle_Click(object sender, EventArgs e)
+        {
+            using (Form prompt = new Form())
+            {
+                prompt.Width = 500;
+                prompt.Height = 150;
+                prompt.Text = "Загрузка из Google Table";
+                prompt.StartPosition = FormStartPosition.CenterParent;
+
+                Label lbl = new Label() { Left = 10, Top = 20, Text = "Вставьте ссылку на CSV-экспорт Google Таблицы:", Width = 460 };
+                TextBox txtUrl = new TextBox() { Left = 10, Top = 45, Width = 460 };
+                Button btnOk = new Button() { Text = "Загрузить", Left = 350, Width = 120, Top = 75, DialogResult = DialogResult.OK };
+
+                prompt.Controls.Add(lbl);
+                prompt.Controls.Add(txtUrl);
+                prompt.Controls.Add(btnOk);
+                prompt.AcceptButton = btnOk;
+
+                if (prompt.ShowDialog() == DialogResult.OK)
+                {
+                    string url = txtUrl.Text.Trim();
+                    if (string.IsNullOrEmpty(url)) return;
+
+                    // Логика: если вставили обычную ссылку, пытаемся преобразовать её в CSV-экспорт
+                    if (url.Contains("/edit"))
+                    {
+                        url = url.Replace("/edit#gid=", "/export?format=csv&gid=");
+                        url = url.Replace("/edit", "/export?format=csv");
+                    }
+
+                    try
+                    {
+                        using (HttpClient client = new HttpClient())
+                        {
+                            string csvData = await client.GetStringAsync(url);
+                            LoadFromCsv(csvData);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Ошибка загрузки из Google: " + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        private void LoadFromCsv(string csvContent)
+        {
+            dgvData.Rows.Clear();
+            string[] lines = csvContent.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+
+            int startRow = 0;
+            // Проверка на заголовки
+            string[] firstLine = lines[0].Split(new[] { ',', ';' });
+            if (firstLine.Length > 0 && !double.TryParse(firstLine[0], NumberStyles.Any, CultureInfo.InvariantCulture, out _))
+            {
+                startRow = 1;
+            }
+
+            for (int i = startRow; i < lines.Length; i++)
+            {
+                // Разделитель может быть запятая или точка с запятой (зависит от локали)
+                string[] parts = lines[i].Split(new[] { ',', ';' });
+                if (parts.Length >= 2)
+                {
+                    dgvData.Rows.Add(parts[0].Trim(), parts[1].Trim());
+                }
             }
         }
 
@@ -58,6 +189,7 @@ namespace LeastSquaresApp
         private void menuExit_Click(object sender, EventArgs e) => Close();
 
 
+
         private void menuCalculate_Click(object sender, EventArgs e)
         {
             rtbResult.Clear();
@@ -65,7 +197,6 @@ namespace LeastSquaresApp
             _coeffsLinear = null;
             _coeffsQuadratic = null;
 
-            // 1. Чтение данных из DataGridView с проверкой
             foreach (DataGridViewRow row in dgvData.Rows)
             {
                 if (row.IsNewRow) continue;
@@ -90,7 +221,6 @@ namespace LeastSquaresApp
                 return;
             }
 
-            // 2. Выбор метода и вычисление коэффициентов
             try
             {
                 if (rbLinear.Checked)
@@ -104,10 +234,7 @@ namespace LeastSquaresApp
                     ShowEquation(_coeffsQuadratic);
                 }
 
-                // 3. Отрисовка графика
                 DrawPlot();
-
-                // 4. Расчет Xn (предсказание)
                 CalculatePrediction();
             }
             catch (Exception ex)
@@ -203,6 +330,7 @@ namespace LeastSquaresApp
             }
         }
 
+
         private void DrawPlot()
         {
             if (_points.Count == 0) return;
@@ -216,7 +344,7 @@ namespace LeastSquaresApp
                 g.Clear(Color.White);
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-                const int pad = 50; // Увеличили отступ для подписей
+                const int pad = 50;
                 int plotW = w - 2 * pad, plotH = h - 2 * pad;
 
                 double minX = _points.Min(p => p.X);
@@ -224,7 +352,6 @@ namespace LeastSquaresApp
                 double minY = _points.Min(p => p.Y);
                 double maxY = _points.Max(p => p.Y);
 
-                // Находим min/max Y с учетом линий тренда, чтобы график не обрезался
                 if (_coeffsLinear != null)
                 {
                     double y1 = _coeffsLinear[0] + _coeffsLinear[1] * minX;
@@ -245,20 +372,15 @@ namespace LeastSquaresApp
                 if (xRange == 0) xRange = 1;
                 if (yRange == 0) yRange = 1;
 
-                // Отступы 10%
                 minX -= xRange * 0.1; maxX += xRange * 0.1;
                 minY -= yRange * 0.1; maxY += yRange * 0.1;
 
                 Func<double, float> X = x => (float)(pad + (x - minX) / (maxX - minX) * plotW);
                 Func<double, float> Y = y => (float)(h - pad - (y - minY) / (maxY - minY) * plotH);
 
-                // 1. Отрисовка сетки и числовых подписей
                 DrawGridAndAxes(g, X, Y, minX, maxX, minY, maxY, pad, w, h);
-
-                // 2. Отрисовка линий аппроксимации
                 DrawApproximationLines(g, X, Y, minX, maxX);
 
-                // 3. Отрисовка исходных точек
                 using (var brush = new SolidBrush(Color.Blue))
                 {
                     foreach (var p in _points)
@@ -270,7 +392,6 @@ namespace LeastSquaresApp
             pictureBox1.Image = bmp;
         }
 
-        // Вспомогательный метод для сетки и осей с числами
         private void DrawGridAndAxes(Graphics g, Func<double, float> X, Func<double, float> Y,
             double minX, double maxX, double minY, double maxY, int pad, int w, int h)
         {
@@ -279,48 +400,35 @@ namespace LeastSquaresApp
             using (var font = new Font("Segoe UI", 8))
             using (var textBrush = new SolidBrush(Color.Black))
             {
-                // Красивый шаг сетки
                 double stepX = FindNiceStep(maxX - minX, 10);
                 double stepY = FindNiceStep(maxY - minY, 10);
 
-                // Ось X (рисунок горизонтальных линий сетки и подписи слева)
                 for (double x = Math.Ceiling(minX / stepX) * stepX; x <= maxX; x += stepX)
                 {
                     float px = X(x);
                     g.DrawLine(gridPen, px, pad, px, h - pad);
-
                     string label = x.ToString("0.##");
                     SizeF size = g.MeasureString(label, font);
                     g.DrawString(label, font, textBrush, px - size.Width / 2, h - pad + 5);
                 }
 
-                // Ось Y (рисунок вертикальных линий сетки и подписи снизу)
                 for (double y = Math.Ceiling(minY / stepY) * stepY; y <= maxY; y += stepY)
                 {
                     float py = Y(y);
                     g.DrawLine(gridPen, pad, py, w - pad, py);
-
                     string label = y.ToString("0.##");
                     SizeF size = g.MeasureString(label, font);
                     g.DrawString(label, font, textBrush, pad - size.Width - 5, py - size.Height / 2);
                 }
 
-                // Главные оси (X=0 и Y=0)
                 float y0 = Y(0);
-                if (y0 >= pad && y0 <= h - pad)
-                {
-                    g.DrawLine(axisPen, pad, y0, w - pad, y0);
-                }
+                if (y0 >= pad && y0 <= h - pad) g.DrawLine(axisPen, pad, y0, w - pad, y0);
 
                 float x0 = X(0);
-                if (x0 >= pad && x0 <= w - pad)
-                {
-                    g.DrawLine(axisPen, x0, pad, x0, h - pad);
-                }
+                if (x0 >= pad && x0 <= w - pad) g.DrawLine(axisPen, x0, pad, x0, h - pad);
             }
         }
 
-        // Метод подбора "красивого" шага (1, 2, 5, 10...)
         private double FindNiceStep(double range, int targetSteps)
         {
             double rawStep = range / targetSteps;
@@ -371,6 +479,7 @@ namespace LeastSquaresApp
                 }
             }
         }
+
 
         private static bool TryParseDouble(string s, out double v)
         {

@@ -7,6 +7,8 @@
         private System.Windows.Forms.MenuStrip menuStrip1;
         private System.Windows.Forms.ToolStripMenuItem menuFile;
         private System.Windows.Forms.ToolStripMenuItem menuRandomData;
+        private System.Windows.Forms.ToolStripMenuItem menuLoadExcel;
+        private System.Windows.Forms.ToolStripMenuItem menuLoadGoogle;
         private System.Windows.Forms.ToolStripMenuItem menuClear;
         private System.Windows.Forms.ToolStripMenuItem menuCalculate;
         private System.Windows.Forms.ToolStripMenuItem menuExit;
@@ -32,6 +34,8 @@
             this.menuStrip1 = new System.Windows.Forms.MenuStrip();
             this.menuFile = new System.Windows.Forms.ToolStripMenuItem();
             this.menuRandomData = new System.Windows.Forms.ToolStripMenuItem();
+            this.menuLoadExcel = new System.Windows.Forms.ToolStripMenuItem();
+            this.menuLoadGoogle = new System.Windows.Forms.ToolStripMenuItem();
             this.menuCalculate = new System.Windows.Forms.ToolStripMenuItem();
             this.menuClear = new System.Windows.Forms.ToolStripMenuItem();
             this.menuExit = new System.Windows.Forms.ToolStripMenuItem();
@@ -53,11 +57,17 @@
             this.menuStrip1.Size = new System.Drawing.Size(1100, 24);
 
             this.menuFile.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-                this.menuRandomData, this.menuExit });
+                this.menuRandomData, this.menuLoadExcel, this.menuLoadGoogle, this.menuExit });
             this.menuFile.Text = "Файл";
 
             this.menuRandomData.Text = "Сгенерировать данные";
             this.menuRandomData.Click += new System.EventHandler(this.menuRandomData_Click);
+
+            this.menuLoadExcel.Text = "Загрузить из Excel (.xlsx)";
+            this.menuLoadExcel.Click += new System.EventHandler(this.menuLoadExcel_Click);
+
+            this.menuLoadGoogle.Text = "Загрузить из Google Table (CSV)";
+            this.menuLoadGoogle.Click += new System.EventHandler(this.menuLoadGoogle_Click);
 
             this.menuExit.Text = "Выход";
             this.menuExit.Click += new System.EventHandler(this.menuExit_Click);
@@ -133,4 +143,3 @@
         }
     }
 }
-
