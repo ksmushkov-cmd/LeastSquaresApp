@@ -36,7 +36,7 @@ namespace LeastSquaresApp
             int count = rand.Next(5, 15); // количество точек
 
             dgvData.Rows.Clear();
-            for (int i = 0; i < count; ++i)
+            for (int i = 0; i < count; i++)
             {
                 double x = Math.Round(rand.NextDouble() * 10 - 5, 2); // от -5 до 5
                 double y = Math.Round(2.5 * x + 1.0 + (rand.NextDouble() * 4 - 2), 2);
@@ -90,7 +90,7 @@ namespace LeastSquaresApp
                 return;
             }
 
-            // 2. Выбор метода и вычисление коэффициентов по аналитическим формулам МНК
+            // 2. Выбор метода и вычисление коэффициентов
             try
             {
                 if (rbLinear.Checked)
@@ -116,7 +116,6 @@ namespace LeastSquaresApp
             }
         }
 
-        // Аналитические формулы МНК для линейной функции (n=1)
         private double[] CalculateLinearCoefficients()
         {
             int N = _points.Count;
@@ -127,7 +126,7 @@ namespace LeastSquaresApp
 
             double denominator = N * sumX2 - sumX * sumX;
             if (Math.Abs(denominator) < 1e-10)
-                throw new Exception("Невозможно вычислить коэффициенты: все значения X одинаковы (или почти одинаковы).");
+                throw new Exception("Невозможно вычислить коэффициенты: все значения X одинаковы.");
 
             double a1 = (N * sumXY - sumX * sumY) / denominator;
             double a0 = (sumY - a1 * sumX) / N;
@@ -135,8 +134,6 @@ namespace LeastSquaresApp
             return new double[] { a0, a1 };
         }
 
-        // Аналитические формулы МНК для квадратичной функции (n=2)
-        // (Используем метод Крамера для системы нормальных уравнений 3x3)
         private double[] CalculateQuadraticCoefficients()
         {
             int N = _points.Count;
@@ -149,34 +146,26 @@ namespace LeastSquaresApp
             double sumXY = _points.Sum(p => p.X * p.Y);
             double sumX2Y = _points.Sum(p => p.X * p.X * p.Y);
 
-            // Вычисляем определитель матрицы системы (Δ)
             double det = N * (sumX2 * sumX4 - sumX3 * sumX3)
                        - sumX * (sumX * sumX4 - sumX3 * sumX2)
                        + sumX2 * (sumX * sumX3 - sumX2 * sumX2);
 
             if (Math.Abs(det) < 1e-10)
-                throw new Exception("Матрица вырождена. Проверьте данные (возможно, точки лежат на одной прямой или их слишком мало).");
+                throw new Exception("Матрица вырождена. Проверьте данные.");
 
-            // Определитель Δ0
             double det0 = sumY * (sumX2 * sumX4 - sumX3 * sumX3)
                         - sumX * (sumXY * sumX4 - sumX3 * sumX2Y)
                         + sumX2 * (sumXY * sumX3 - sumX2 * sumX2Y);
 
-            // Определитель Δ1
             double det1 = N * (sumXY * sumX4 - sumX3 * sumX2Y)
                         - sumY * (sumX * sumX4 - sumX3 * sumX2)
                         + sumX2 * (sumX * sumX2Y - sumXY * sumX2);
 
-            // Определитель Δ2
             double det2 = N * (sumX2 * sumX2Y - sumXY * sumX3)
                         - sumX * (sumX * sumX2Y - sumXY * sumX2)
                         + sumY * (sumX * sumX3 - sumX2 * sumX2);
 
-            double a0 = det0 / det;
-            double a1 = det1 / det;
-            double a2 = det2 / det;
-
-            return new double[] { a0, a1, a2 };
+            return new double[] { det0 / det, det1 / det, det2 / det };
         }
 
         private void ShowEquation(double[] coeffs)
@@ -227,7 +216,7 @@ namespace LeastSquaresApp
                 g.Clear(Color.White);
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-                const int pad = 40;
+                const int pad = 50; // Увеличили отступ для подписей
                 int plotW = w - 2 * pad, plotH = h - 2 * pad;
 
                 double minX = _points.Min(p => p.X);
@@ -235,27 +224,41 @@ namespace LeastSquaresApp
                 double minY = _points.Min(p => p.Y);
                 double maxY = _points.Max(p => p.Y);
 
+                // Находим min/max Y с учетом линий тренда, чтобы график не обрезался
+                if (_coeffsLinear != null)
+                {
+                    double y1 = _coeffsLinear[0] + _coeffsLinear[1] * minX;
+                    double y2 = _coeffsLinear[0] + _coeffsLinear[1] * maxX;
+                    minY = Math.Min(minY, Math.Min(y1, y2));
+                    maxY = Math.Max(maxY, Math.Max(y1, y2));
+                }
+                if (_coeffsQuadratic != null)
+                {
+                    double y1 = _coeffsQuadratic[0] + _coeffsQuadratic[1] * minX + _coeffsQuadratic[2] * minX * minX;
+                    double y2 = _coeffsQuadratic[0] + _coeffsQuadratic[1] * maxX + _coeffsQuadratic[2] * maxX * maxX;
+                    minY = Math.Min(minY, Math.Min(y1, y2));
+                    maxY = Math.Max(maxY, Math.Max(y1, y2));
+                }
+
                 double xRange = maxX - minX;
                 double yRange = maxY - minY;
                 if (xRange == 0) xRange = 1;
                 if (yRange == 0) yRange = 1;
 
+                // Отступы 10%
                 minX -= xRange * 0.1; maxX += xRange * 0.1;
                 minY -= yRange * 0.1; maxY += yRange * 0.1;
 
                 Func<double, float> X = x => (float)(pad + (x - minX) / (maxX - minX) * plotW);
                 Func<double, float> Y = y => (float)(h - pad - (y - minY) / (maxY - minY) * plotH);
 
-                using (var axis = new Pen(Color.LightGray, 1))
-                {
-                    float y0 = Y(0);
-                    if (y0 >= pad && y0 <= h - pad) g.DrawLine(axis, pad, y0, w - pad, y0);
-                    float x0 = X(0);
-                    if (x0 >= pad && x0 <= w - pad) g.DrawLine(axis, x0, pad, x0, h - pad);
-                }
+                // 1. Отрисовка сетки и числовых подписей
+                DrawGridAndAxes(g, X, Y, minX, maxX, minY, maxY, pad, w, h);
 
+                // 2. Отрисовка линий аппроксимации
                 DrawApproximationLines(g, X, Y, minX, maxX);
 
+                // 3. Отрисовка исходных точек
                 using (var brush = new SolidBrush(Color.Blue))
                 {
                     foreach (var p in _points)
@@ -263,14 +266,72 @@ namespace LeastSquaresApp
                         g.FillEllipse(brush, X(p.X) - 4, Y(p.Y) - 4, 8, 8);
                     }
                 }
-
-                using (var font = new Font("Segoe UI", 8))
-                {
-                    g.DrawString($"X от {minX:F2} до {maxX:F2}", font, Brushes.Black, pad, 5);
-                    g.DrawString($"Y от {minY:F2} до {maxY:F2}", font, Brushes.Black, pad, 20);
-                }
             }
             pictureBox1.Image = bmp;
+        }
+
+        // Вспомогательный метод для сетки и осей с числами
+        private void DrawGridAndAxes(Graphics g, Func<double, float> X, Func<double, float> Y,
+            double minX, double maxX, double minY, double maxY, int pad, int w, int h)
+        {
+            using (var gridPen = new Pen(Color.FromArgb(230, 230, 230), 1))
+            using (var axisPen = new Pen(Color.Gray, 2))
+            using (var font = new Font("Segoe UI", 8))
+            using (var textBrush = new SolidBrush(Color.Black))
+            {
+                // Красивый шаг сетки
+                double stepX = FindNiceStep(maxX - minX, 10);
+                double stepY = FindNiceStep(maxY - minY, 10);
+
+                // Ось X (рисунок горизонтальных линий сетки и подписи слева)
+                for (double x = Math.Ceiling(minX / stepX) * stepX; x <= maxX; x += stepX)
+                {
+                    float px = X(x);
+                    g.DrawLine(gridPen, px, pad, px, h - pad);
+
+                    string label = x.ToString("0.##");
+                    SizeF size = g.MeasureString(label, font);
+                    g.DrawString(label, font, textBrush, px - size.Width / 2, h - pad + 5);
+                }
+
+                // Ось Y (рисунок вертикальных линий сетки и подписи снизу)
+                for (double y = Math.Ceiling(minY / stepY) * stepY; y <= maxY; y += stepY)
+                {
+                    float py = Y(y);
+                    g.DrawLine(gridPen, pad, py, w - pad, py);
+
+                    string label = y.ToString("0.##");
+                    SizeF size = g.MeasureString(label, font);
+                    g.DrawString(label, font, textBrush, pad - size.Width - 5, py - size.Height / 2);
+                }
+
+                // Главные оси (X=0 и Y=0)
+                float y0 = Y(0);
+                if (y0 >= pad && y0 <= h - pad)
+                {
+                    g.DrawLine(axisPen, pad, y0, w - pad, y0);
+                }
+
+                float x0 = X(0);
+                if (x0 >= pad && x0 <= w - pad)
+                {
+                    g.DrawLine(axisPen, x0, pad, x0, h - pad);
+                }
+            }
+        }
+
+        // Метод подбора "красивого" шага (1, 2, 5, 10...)
+        private double FindNiceStep(double range, int targetSteps)
+        {
+            double rawStep = range / targetSteps;
+            double mag = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
+            double norm = rawStep / mag;
+            double niceNorm = 1;
+            if (norm > 5) niceNorm = 10;
+            else if (norm > 2) niceNorm = 5;
+            else if (norm > 1) niceNorm = 2;
+
+            return niceNorm * mag;
         }
 
         private void DrawApproximationLines(Graphics g, Func<double, float> X, Func<double, float> Y, double minX, double maxX)
